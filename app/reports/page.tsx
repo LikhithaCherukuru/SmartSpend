@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { FileText, Download, TrendingUp, TrendingDown, Wallet } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { incomeService, expenseService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -18,7 +18,7 @@ import { toast } from 'sonner';
 import type { Income, Expense } from '@/types';
 
 function ReportsContent() {
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [period, setPeriod] = useState('month');
@@ -27,22 +27,24 @@ function ReportsContent() {
   const currency = profile?.currency || 'USD';
 
   const load = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const now = new Date();
-    let start: Date;
-    if (period === 'week') start = new Date(now.getTime() - 7 * 86400000);
-    else if (period === 'month') start = new Date(now.getFullYear(), now.getMonth(), 1);
-    else if (period === 'quarter') start = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1);
-    else start = new Date(now.getFullYear(), 0, 1);
-    const [incRes, expRes] = await Promise.all([
-      supabase.from('income').select('*, category:categories(*)').eq('user_id', user.id).gte('date', start.toISOString()),
-      supabase.from('expenses').select('*, category:categories(*)').eq('user_id', user.id).gte('date', start.toISOString()),
-    ]);
-    setIncome((incRes.data as Income[]) || []);
-    setExpenses((expRes.data as Expense[]) || []);
+    try {
+      const now = new Date();
+      let start: Date;
+      if (period === 'week') start = new Date(now.getTime() - 7 * 86400000);
+      else if (period === 'month') start = new Date(now.getFullYear(), now.getMonth(), 1);
+      else if (period === 'quarter') start = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1);
+      else start = new Date(now.getFullYear(), 0, 1);
+      const [incomeAll, expensesAll] = await Promise.all([
+        incomeService.list(),
+        expenseService.list(),
+      ]);
+      const startStr = start.toISOString();
+      setIncome(((incomeAll as Income[]) || []).filter((i) => i.date >= startStr));
+      setExpenses(((expensesAll as Expense[]) || []).filter((e) => e.date >= startStr));
+    } catch { setError(true); }
     setLoading(false);
-  }, [user, period]);
+  }, [period]);
 
   useEffect(() => { load(); }, [load]);
 

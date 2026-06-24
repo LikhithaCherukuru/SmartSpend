@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Plus, TrendingDown, Pencil, Trash2, Download } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { expenseService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -26,7 +26,7 @@ import { toast } from 'sonner';
 import type { Expense } from '@/types';
 
 function ExpenseListContent() {
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -37,12 +37,15 @@ function ExpenseListContent() {
   const { currentPage, goToPage, start, end, itemsPerPage } = usePagination(0, 8);
 
   const loadExpenses = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const { data, error } = await supabase.from('expenses').select('*, category:categories(*)').eq('user_id', user.id).order('date', { ascending: false });
-    if (error) { setError(true); } else { setExpenses((data as Expense[]) || []); }
+    try {
+      const data = await expenseService.list();
+      setExpenses((data as Expense[]) || []);
+    } catch {
+      setError(true);
+    }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { loadExpenses(); }, [loadExpenses]);
 
@@ -55,8 +58,11 @@ function ExpenseListContent() {
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('expenses').delete().eq('id', deleteId);
-    if (error) { toast.error('Failed to delete'); return; }
+    try {
+      await expenseService.remove(deleteId);
+    } catch {
+      toast.error('Failed to delete'); return;
+    }
     setExpenses((prev) => prev.filter((e) => e.id !== deleteId));
     toast.success('Expense deleted');
     setDeleteId(null);

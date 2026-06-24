@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CURRENCIES } from '@/utils/constants';
-import { supabase } from '@/lib/supabase';
+import { profileService } from '@/lib/api';
 import { toast } from 'sonner';
 
 function SettingsContent() {
@@ -24,17 +24,17 @@ function SettingsContent() {
   });
 
   const onSave = async () => {
-    if (!user) return;
     setSaving(true);
-    const { error } = await supabase.from('profiles').update({
-      full_name: form.full_name,
-      currency: form.currency,
-      monthly_budget: Number(form.monthly_budget) || 0,
-    }).eq('id', user.id);
+    try {
+      await profileService.update({
+        full_name: form.full_name,
+        currency: form.currency,
+        monthly_budget: Number(form.monthly_budget) || 0,
+      });
+      await refreshProfile();
+      toast.success('Settings saved');
+    } catch (e) { toast.error((e as Error).message); }
     setSaving(false);
-    if (error) { toast.error(error.message); return; }
-    await refreshProfile();
-    toast.success('Settings saved');
   };
 
   return (

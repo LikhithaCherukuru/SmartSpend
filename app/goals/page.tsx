@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Target, Pencil, Trash2, Check } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { goalService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -24,7 +24,7 @@ import { toast } from 'sonner';
 import type { Goal } from '@/types';
 
 function GoalsContent() {
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [goals, setGoals] = useState<Goal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -37,12 +37,15 @@ function GoalsContent() {
   const currency = profile?.currency || 'USD';
 
   const load = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const { data, error } = await supabase.from('goals').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
-    if (error) { setError(true); } else { setGoals((data as Goal[]) || []); }
+    try {
+      const data = await goalService.list();
+      setGoals((data as Goal[]) || []);
+    } catch {
+      setError(true);
+    }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -50,18 +53,20 @@ function GoalsContent() {
   const openEdit = (g: Goal) => { setEditId(g.id); setForm({ name: g.name, target_amount: String(g.target_amount), current_amount: String(g.current_amount), target_date: g.target_date || '', status: g.status }); setDialogOpen(true); };
 
   const onSave = async () => {
-    if (!user || !form.name.trim() || !form.target_amount) { toast.error('Fill all required fields'); return; }
+    if (!form.name.trim() || !form.target_amount) { toast.error('Fill all required fields'); return; }
     const payload = { name: form.name, target_amount: Number(form.target_amount), current_amount: Number(form.current_amount), target_date: form.target_date || null, status: form.status as Goal['status'] };
-    if (editId) {
-      const { error } = await supabase.from('goals').update(payload).eq('id', editId);
-      if (error) { toast.error(error.message); return; }
-      toast.success('Goal updated');
-    } else {
-      const { error } = await supabase.from('goals').insert({ user_id: user.id, ...payload });
-      if (error) { toast.error(error.message); return; }
-      toast.success('Goal created');
+    try {
+      if (editId) {
+        await goalService.update(editId, payload);
+        toast.success('Goal updated');
+      } else {
+        await goalService.create(payload);
+        toast.success('Goal created');
+      }
+      setDialogOpen(false); load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
     }
-    setDialogOpen(false); load();
   };
 
   const handleContribute = async () => {
@@ -69,20 +74,26 @@ function GoalsContent() {
     const goal = goals.find((g) => g.id === contributeId);
     if (!goal) return;
     const newAmount = Number(goal.current_amount) + Number(contributeAmount);
-    const { error } = await supabase.from('goals').update({ current_amount: newAmount, status: newAmount >= Number(goal.target_amount) ? 'completed' : 'active' }).eq('id', contributeId);
-    if (error) { toast.error(error.message); return; }
-    setGoals((prev) => prev.map((g) => g.id === contributeId ? { ...g, current_amount: newAmount, status: newAmount >= Number(g.target_amount) ? 'completed' : 'active' } : g));
-    toast.success('Contribution added');
-    setContributeId(null); setContributeAmount('');
+    try {
+      await goalService.update(contributeId, { current_amount: newAmount, status: newAmount >= Number(goal.target_amount) ? 'completed' : 'active' });
+      setGoals((prev) => prev.map((g) => g.id === contributeId ? { ...g, current_amount: newAmount, status: newAmount >= Number(g.target_amount) ? 'completed' : 'active' } : g));
+      toast.success('Contribution added');
+      setContributeId(null); setContributeAmount('');
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
+    }
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('goals').delete().eq('id', deleteId);
-    if (error) { toast.error(error.message); return; }
-    setGoals((prev) => prev.filter((g) => g.id !== deleteId));
-    toast.success('Goal deleted');
-    setDeleteId(null);
+    try {
+      await goalService.remove(deleteId);
+      setGoals((prev) => prev.filter((g) => g.id !== deleteId));
+      toast.success('Goal deleted');
+      setDeleteId(null);
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
+    }
   };
 
   return (

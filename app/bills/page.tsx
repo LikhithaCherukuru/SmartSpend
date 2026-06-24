@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Receipt, Check, Trash2, Calendar } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { billService, categoryService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -25,7 +25,7 @@ import { toast } from 'sonner';
 import type { Bill, Category } from '@/types';
 
 function BillsContent() {
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [bills, setBills] = useState<Bill[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,41 +36,54 @@ function BillsContent() {
   const currency = profile?.currency || 'USD';
 
   const load = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const [billRes, catRes] = await Promise.all([
-      supabase.from('bills').select('*, category:categories(*)').eq('user_id', user.id).order('due_date', { ascending: true }),
-      supabase.from('categories').select('*').eq('user_id', user.id).eq('type', 'expense'),
-    ]);
-    if (billRes.error) { setError(true); } else { setBills((billRes.data as Bill[]) || []); }
-    setCategories((catRes.data as Category[]) || []);
+    try {
+      const [billData, catData] = await Promise.all([
+        billService.list(),
+        categoryService.list(),
+      ]);
+      const expenseCats = ((catData as Category[]) || []).filter((c) => c.type === 'expense');
+      setBills((billData as Bill[]) || []);
+      setCategories(expenseCats);
+    } catch {
+      setError(true);
+    }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
   const onSave = async () => {
-    if (!user || !form.name.trim() || !form.amount || !form.due_date) { toast.error('Fill all required fields'); return; }
-    const { error } = await supabase.from('bills').insert({ user_id: user.id, name: form.name, amount: Number(form.amount), due_date: form.due_date, category_id: form.category_id || null, is_recurring: form.is_recurring, frequency: form.frequency });
-    if (error) { toast.error(error.message); return; }
-    toast.success('Bill added');
-    setDialogOpen(false); setForm({ name: '', amount: '', due_date: '', category_id: '', is_recurring: false, frequency: 'monthly' }); load();
+    if (!form.name.trim() || !form.amount || !form.due_date) { toast.error('Fill all required fields'); return; }
+    try {
+      await billService.create({ name: form.name, amount: Number(form.amount), due_date: form.due_date, category_id: form.category_id || null, is_recurring: form.is_recurring, frequency: form.frequency as 'weekly' | 'monthly' | 'yearly' });
+      toast.success('Bill added');
+      setDialogOpen(false); setForm({ name: '', amount: '', due_date: '', category_id: '', is_recurring: false, frequency: 'monthly' }); load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
+    }
   };
 
   const togglePaid = async (bill: Bill) => {
-    const { error } = await supabase.from('bills').update({ is_paid: !bill.is_paid }).eq('id', bill.id);
-    if (error) { toast.error(error.message); return; }
-    setBills((prev) => prev.map((b) => b.id === bill.id ? { ...b, is_paid: !b.is_paid } : b));
-    toast.success(bill.is_paid ? 'Marked as unpaid' : 'Bill paid');
+    try {
+      await billService.update(bill.id, { is_paid: !bill.is_paid });
+      setBills((prev) => prev.map((b) => b.id === bill.id ? { ...b, is_paid: !b.is_paid } : b));
+      toast.success(bill.is_paid ? 'Marked as unpaid' : 'Bill paid');
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
+    }
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('bills').delete().eq('id', deleteId);
-    if (error) { toast.error(error.message); return; }
-    setBills((prev) => prev.filter((b) => b.id !== deleteId));
-    toast.success('Bill deleted');
-    setDeleteId(null);
+    try {
+      await billService.remove(deleteId);
+      setBills((prev) => prev.filter((b) => b.id !== deleteId));
+      toast.success('Bill deleted');
+      setDeleteId(null);
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
+    }
   };
 
   const upcoming = bills.filter((b) => !b.is_paid);

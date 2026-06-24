@@ -4,8 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/context/AuthContext';
+import { categoryService, incomeService } from '@/lib/api';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -19,7 +18,6 @@ import { toast } from 'sonner';
 import type { Category, Income } from '@/types';
 
 export default function EditIncomePage() {
-  const { user } = useAuth();
   const router = useRouter();
   const params = useParams();
   const id = params.id as string;
@@ -31,14 +29,13 @@ export default function EditIncomePage() {
   });
 
   useEffect(() => {
-    if (!user) return;
     Promise.all([
-      supabase.from('categories').select('*').eq('user_id', user.id).eq('type', 'income'),
-      supabase.from('income').select('*, category:categories(*)').eq('id', id).single(),
-    ]).then(([catRes, incRes]) => {
-      setCategories((catRes.data as Category[]) || []);
-      if (incRes.data) {
-        const inc = incRes.data as Income;
+      categoryService.list(),
+      incomeService.get(id),
+    ]).then(([catData, incData]) => {
+      setCategories((catData as Category[]) || []);
+      if (incData) {
+        const inc = incData as Income;
         setForm({
           amount: String(inc.amount), description: inc.description || '', source: inc.source || '',
           category_id: inc.category_id || '', date: inc.date, is_recurring: inc.is_recurring,
@@ -46,17 +43,22 @@ export default function EditIncomePage() {
       }
       setLoading(false);
     });
-  }, [user, id]);
+  }, [id]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    const { error } = await supabase.from('income').update({
-      amount: Number(form.amount), description: form.description || null, source: form.source || null,
-      category_id: form.category_id || null, date: form.date, is_recurring: form.is_recurring,
-    }).eq('id', id);
+    try {
+      await incomeService.update(id, {
+        amount: Number(form.amount), description: form.description || null, source: form.source || null,
+        category_id: form.category_id || null, date: form.date, is_recurring: form.is_recurring,
+      });
+    } catch (err) {
+      setSubmitting(false);
+      toast.error(err instanceof Error ? err.message : 'Failed to update income');
+      return;
+    }
     setSubmitting(false);
-    if (error) { toast.error(error.message); return; }
     toast.success('Income updated');
     router.push('/income');
   };

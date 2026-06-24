@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { supabase } from '@/lib/supabase';
+import { profileService } from '@/lib/api';
 import { getInitials } from '@/utils/helpers';
 import { toast } from 'sonner';
 
@@ -21,13 +21,13 @@ function ProfileContent() {
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url || '');
 
   const onSave = async () => {
-    if (!user) return;
     setSaving(true);
-    const { error } = await supabase.from('profiles').update({ full_name: fullName, avatar_url: avatarUrl || null }).eq('id', user.id);
+    try {
+      await profileService.update({ full_name: fullName, avatar_url: avatarUrl || null });
+      await refreshProfile();
+      toast.success('Profile updated');
+    } catch (e) { toast.error((e as Error).message); }
     setSaving(false);
-    if (error) { toast.error(error.message); return; }
-    await refreshProfile();
-    toast.success('Profile updated');
   };
 
   return (

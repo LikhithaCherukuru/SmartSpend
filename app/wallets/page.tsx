@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Wallet as WalletIcon, Pencil, Trash2, Banknote, CreditCard } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { walletService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -26,7 +26,6 @@ import type { Wallet } from '@/types';
 const TYPE_ICONS: Record<string, React.ElementType> = { cash: WalletIcon, bank: Banknote, credit: CreditCard, debit: CreditCard, savings: WalletIcon };
 
 function WalletsContent() {
-  const { user } = useAuth();
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -36,12 +35,13 @@ function WalletsContent() {
   const [form, setForm] = useState({ name: '', type: 'bank', balance: '', currency: 'USD', institution: '' });
 
   const load = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const { data, error } = await supabase.from('wallets').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
-    if (error) { setError(true); } else { setWallets((data as Wallet[]) || []); }
+    try {
+      const data = await walletService.list();
+      setWallets((data as Wallet[]) || []);
+    } catch { setError(true); }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -49,24 +49,25 @@ function WalletsContent() {
   const openEdit = (w: Wallet) => { setEditId(w.id); setForm({ name: w.name, type: w.type, balance: String(w.balance), currency: w.currency, institution: w.institution || '' }); setDialogOpen(true); };
 
   const onSave = async () => {
-    if (!user || !form.name.trim()) { toast.error('Name is required'); return; }
-    const payload = { name: form.name, type: form.type, balance: Number(form.balance) || 0, currency: form.currency, institution: form.institution || null };
-    if (editId) {
-      const { error } = await supabase.from('wallets').update(payload).eq('id', editId);
-      if (error) { toast.error(error.message); return; }
-      toast.success('Wallet updated');
-    } else {
-      const { error } = await supabase.from('wallets').insert({ user_id: user.id, ...payload });
-      if (error) { toast.error(error.message); return; }
-      toast.success('Wallet created');
-    }
+    if (!form.name.trim()) { toast.error('Name is required'); return; }
+    const payload = { name: form.name, type: form.type as 'cash' | 'bank' | 'credit' | 'debit' | 'savings', balance: Number(form.balance) || 0, currency: form.currency, institution: form.institution || null };
+    try {
+      if (editId) {
+        await walletService.update(editId, payload);
+        toast.success('Wallet updated');
+      } else {
+        await walletService.create(payload);
+        toast.success('Wallet created');
+      }
+    } catch (e) { toast.error((e as Error).message); return; }
     setDialogOpen(false); load();
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('wallets').delete().eq('id', deleteId);
-    if (error) { toast.error(error.message); return; }
+    try {
+      await walletService.remove(deleteId);
+    } catch (e) { toast.error((e as Error).message); return; }
     setWallets((prev) => prev.filter((w) => w.id !== deleteId));
     toast.success('Wallet deleted');
     setDeleteId(null);

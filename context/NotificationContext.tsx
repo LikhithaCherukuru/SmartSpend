@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
+import { notificationService } from '@/lib/api';
 import { useAuth } from './AuthContext';
 import type { Notification } from '@/types';
 
@@ -28,13 +28,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       return;
     }
     setLoading(true);
-    const { data } = await supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(50);
-    setNotifications((data as Notification[]) || []);
+    const data = await notificationService.list();
+    setNotifications(data);
     setLoading(false);
   }, [user]);
 
@@ -43,18 +38,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const markAsRead = async (id: string) => {
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    await notificationService.update(id, { is_read: true } as Partial<Notification>);
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
   };
 
   const markAllAsRead = async () => {
-    if (!user) return;
-    await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
+    const unread = notifications.filter((n) => !n.is_read);
+    await Promise.all(unread.map((n) => notificationService.update(n.id, { is_read: true } as Partial<Notification>)));
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
   };
 
   const deleteNotification = async (id: string) => {
-    await supabase.from('notifications').delete().eq('id', id);
+    await notificationService.remove(id);
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Banknote, Pencil, Trash2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { cardService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -22,7 +22,6 @@ import { toast } from 'sonner';
 import type { Card } from '@/types';
 
 function CardsContent() {
-  const { user } = useAuth();
   const [cards, setCards] = useState<Card[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -32,12 +31,13 @@ function CardsContent() {
   const [form, setForm] = useState({ name: '', card_type: 'visa', last_four: '', limit_amount: '', balance: '', expiry_date: '', color: '#6366f1' });
 
   const load = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const { data, error } = await supabase.from('cards').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
-    if (error) { setError(true); } else { setCards((data as Card[]) || []); }
+    try {
+      const data = await cardService.list();
+      setCards((data as Card[]) || []);
+    } catch { setError(true); }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -45,24 +45,25 @@ function CardsContent() {
   const openEdit = (c: Card) => { setEditId(c.id); setForm({ name: c.name, card_type: c.card_type, last_four: c.last_four || '', limit_amount: String(c.limit_amount), balance: String(c.balance), expiry_date: c.expiry_date || '', color: c.color }); setDialogOpen(true); };
 
   const onSave = async () => {
-    if (!user || !form.name.trim()) { toast.error('Name is required'); return; }
-    const payload = { name: form.name, card_type: form.card_type, last_four: form.last_four || null, limit_amount: Number(form.limit_amount) || 0, balance: Number(form.balance) || 0, expiry_date: form.expiry_date || null, color: form.color };
-    if (editId) {
-      const { error } = await supabase.from('cards').update(payload).eq('id', editId);
-      if (error) { toast.error(error.message); return; }
-      toast.success('Card updated');
-    } else {
-      const { error } = await supabase.from('cards').insert({ user_id: user.id, ...payload });
-      if (error) { toast.error(error.message); return; }
-      toast.success('Card added');
-    }
+    if (!form.name.trim()) { toast.error('Name is required'); return; }
+    const payload = { name: form.name, card_type: form.card_type as 'visa' | 'mastercard' | 'amex' | 'discover', last_four: form.last_four || null, limit_amount: Number(form.limit_amount) || 0, balance: Number(form.balance) || 0, expiry_date: form.expiry_date || null, color: form.color };
+    try {
+      if (editId) {
+        await cardService.update(editId, payload);
+        toast.success('Card updated');
+      } else {
+        await cardService.create(payload);
+        toast.success('Card added');
+      }
+    } catch (e) { toast.error((e as Error).message); return; }
     setDialogOpen(false); load();
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('cards').delete().eq('id', deleteId);
-    if (error) { toast.error(error.message); return; }
+    try {
+      await cardService.remove(deleteId);
+    } catch (e) { toast.error((e as Error).message); return; }
     setCards((prev) => prev.filter((c) => c.id !== deleteId));
     toast.success('Card deleted');
     setDeleteId(null);

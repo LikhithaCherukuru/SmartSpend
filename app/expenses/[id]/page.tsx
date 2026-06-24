@@ -4,8 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/context/AuthContext';
+import { categoryService, expenseService } from '@/lib/api';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -19,7 +18,6 @@ import { toast } from 'sonner';
 import type { Category, Expense } from '@/types';
 
 export default function EditExpensePage() {
-  const { user } = useAuth();
   const router = useRouter();
   const params = useParams();
   const id = params.id as string;
@@ -29,29 +27,33 @@ export default function EditExpensePage() {
   const [form, setForm] = useState({ amount: '', description: '', merchant: '', category_id: '', date: '', is_recurring: false });
 
   useEffect(() => {
-    if (!user) return;
     Promise.all([
-      supabase.from('categories').select('*').eq('user_id', user.id).eq('type', 'expense'),
-      supabase.from('expenses').select('*, category:categories(*)').eq('id', id).single(),
-    ]).then(([catRes, expRes]) => {
-      setCategories((catRes.data as Category[]) || []);
-      if (expRes.data) {
-        const exp = expRes.data as Expense;
+      categoryService.list(),
+      expenseService.get(id),
+    ]).then(([catData, expData]) => {
+      setCategories((catData as Category[]) || []);
+      if (expData) {
+        const exp = expData as Expense;
         setForm({ amount: String(exp.amount), description: exp.description || '', merchant: exp.merchant || '', category_id: exp.category_id || '', date: exp.date, is_recurring: exp.is_recurring });
       }
       setLoading(false);
     });
-  }, [user, id]);
+  }, [id]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    const { error } = await supabase.from('expenses').update({
-      amount: Number(form.amount), description: form.description || null, merchant: form.merchant || null,
-      category_id: form.category_id || null, date: form.date, is_recurring: form.is_recurring,
-    }).eq('id', id);
+    try {
+      await expenseService.update(id, {
+        amount: Number(form.amount), description: form.description || null, merchant: form.merchant || null,
+        category_id: form.category_id || null, date: form.date, is_recurring: form.is_recurring,
+      });
+    } catch (err) {
+      setSubmitting(false);
+      toast.error(err instanceof Error ? err.message : 'Failed to update expense');
+      return;
+    }
     setSubmitting(false);
-    if (error) { toast.error(error.message); return; }
     toast.success('Expense updated');
     router.push('/expenses');
   };

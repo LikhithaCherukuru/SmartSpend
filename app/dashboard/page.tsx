@@ -63,14 +63,14 @@ function DashboardContent() {
     setLoading(true);
     setError(false);
     try {
-      const data = await fetchDashboardData(user.id);
+      const data = await fetchDashboardData();
       setStats(data.stats);
       setIncome(data.income);
       setExpenses(data.expenses);
       setGoals(data.goals);
       setBills(data.bills);
       setExpenseByCategory(data.expenseByCategory);
-      const trendData = await fetchMonthlyTrend(user.id);
+      const trendData = await fetchMonthlyTrend();
       setTrend(trendData);
     } catch {
       setError(true);

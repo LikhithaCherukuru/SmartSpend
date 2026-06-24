@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Plus, TrendingUp, Pencil, Trash2, Download } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { incomeService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -26,7 +26,7 @@ import { toast } from 'sonner';
 import type { Income } from '@/types';
 
 function IncomeListContent() {
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [income, setIncome] = useState<Income[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -38,18 +38,16 @@ function IncomeListContent() {
   const { currentPage, goToPage, start, end, itemsPerPage } = usePagination(0, 8);
 
   const loadIncome = useCallback(async () => {
-    if (!user) return;
     setLoading(true);
     setError(false);
-    const { data, error } = await supabase
-      .from('income')
-      .select('*, category:categories(*)')
-      .eq('user_id', user.id)
-      .order('date', { ascending: false });
-    if (error) { setError(true); }
-    else { setIncome((data as Income[]) || []); }
+    try {
+      const data = await incomeService.list();
+      setIncome((data as Income[]) || []);
+    } catch {
+      setError(true);
+    }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { loadIncome(); }, [loadIncome]);
 
@@ -63,8 +61,11 @@ function IncomeListContent() {
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('income').delete().eq('id', deleteId);
-    if (error) { toast.error('Failed to delete'); return; }
+    try {
+      await incomeService.remove(deleteId);
+    } catch {
+      toast.error('Failed to delete'); return;
+    }
     setIncome((prev) => prev.filter((i) => i.id !== deleteId));
     toast.success('Income deleted');
     setDeleteId(null);

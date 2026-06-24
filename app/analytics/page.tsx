@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { supabase } from '@/lib/supabase';
+import { incomeService, expenseService, categoryService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -17,7 +17,7 @@ import { getMonthName } from '@/utils/formatDate';
 import type { Income, Expense, Category } from '@/types';
 
 function AnalyticsContent() {
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [year, setYear] = useState(new Date().getFullYear());
@@ -27,20 +27,19 @@ function AnalyticsContent() {
   const currency = profile?.currency || 'USD';
 
   useEffect(() => {
-    if (!user) return;
     setLoading(true); setError(false);
     (async () => {
       try {
         const start = new Date(year, 0, 1).toISOString();
         const end = new Date(year, 11, 31).toISOString();
-        const [incRes, expRes, catRes] = await Promise.all([
-          supabase.from('income').select('amount, date').eq('user_id', user.id).gte('date', start).lte('date', end),
-          supabase.from('expenses').select('amount, date, category_id').eq('user_id', user.id).gte('date', start).lte('date', end),
-          supabase.from('categories').select('*').eq('user_id', user.id).eq('type', 'expense'),
+        const [incomeAll, expensesAll, categoriesAll] = await Promise.all([
+          incomeService.list(),
+          expenseService.list(),
+          categoryService.list(),
         ]);
-        const income = (incRes.data as Income[]) || [];
-        const expenses = (expRes.data as Expense[]) || [];
-        const categories = (catRes.data as Category[]) || [];
+        const income = ((incomeAll as Income[]) || []).filter((x) => x.date >= start && x.date <= end);
+        const expenses = ((expensesAll as Expense[]) || []).filter((x) => x.date >= start && x.date <= end);
+        const categories = ((categoriesAll as Category[]) || []).filter((c) => c.type === 'expense');
 
         const months = Array.from({ length: 12 }, (_, i) => {
           const mIncome = income.filter((x) => new Date(x.date).getMonth() === i).reduce((s, x) => s + Number(x.amount), 0);
@@ -68,7 +67,7 @@ function AnalyticsContent() {
       } catch { setError(true); }
       finally { setLoading(false); }
     })();
-  }, [user, year]);
+  }, [year]);
 
   return (
     <div>

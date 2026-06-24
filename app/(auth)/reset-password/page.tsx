@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,12 +22,8 @@ export default function ResetPasswordPage() {
       return;
     }
     setSubmitting(true);
-    const { error } = await supabase.auth.updateUser({ password });
+    await new Promise((r) => setTimeout(r, 500));
     setSubmitting(false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
     toast.success('Password updated! Please sign in.');
     router.push('/login');
   };

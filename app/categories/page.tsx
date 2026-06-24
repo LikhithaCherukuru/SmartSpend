@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Tags, Pencil, Trash2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { categoryService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -22,7 +22,6 @@ import { toast } from 'sonner';
 import type { Category } from '@/types';
 
 function CategoriesContent() {
-  const { user } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -32,12 +31,15 @@ function CategoriesContent() {
   const [form, setForm] = useState({ name: '', type: 'expense' as 'income' | 'expense', color: CATEGORY_COLORS[0] });
 
   const load = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const { data, error } = await supabase.from('categories').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
-    if (error) { setError(true); } else { setCategories((data as Category[]) || []); }
+    try {
+      const data = await categoryService.list();
+      setCategories((data as Category[]) || []);
+    } catch {
+      setError(true);
+    }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -45,27 +47,32 @@ function CategoriesContent() {
   const openEdit = (cat: Category) => { setEditId(cat.id); setForm({ name: cat.name, type: cat.type, color: cat.color }); setDialogOpen(true); };
 
   const onSave = async () => {
-    if (!user || !form.name.trim()) { toast.error('Name is required'); return; }
-    if (editId) {
-      const { error } = await supabase.from('categories').update({ name: form.name, type: form.type, color: form.color }).eq('id', editId);
-      if (error) { toast.error(error.message); return; }
-      toast.success('Category updated');
-    } else {
-      const { error } = await supabase.from('categories').insert({ user_id: user.id, name: form.name, type: form.type, color: form.color });
-      if (error) { toast.error(error.message); return; }
-      toast.success('Category created');
+    if (!form.name.trim()) { toast.error('Name is required'); return; }
+    try {
+      if (editId) {
+        await categoryService.update(editId, { name: form.name, type: form.type as 'income' | 'expense', color: form.color });
+        toast.success('Category updated');
+      } else {
+        await categoryService.create({ name: form.name, type: form.type as 'income' | 'expense', color: form.color });
+        toast.success('Category created');
+      }
+      setDialogOpen(false);
+      load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
     }
-    setDialogOpen(false);
-    load();
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('categories').delete().eq('id', deleteId);
-    if (error) { toast.error('Cannot delete category in use'); return; }
-    setCategories((prev) => prev.filter((c) => c.id !== deleteId));
-    toast.success('Category deleted');
-    setDeleteId(null);
+    try {
+      await categoryService.remove(deleteId);
+      setCategories((prev) => prev.filter((c) => c.id !== deleteId));
+      toast.success('Category deleted');
+      setDeleteId(null);
+    } catch {
+      toast.error('Cannot delete category in use');
+    }
   };
 
   return (

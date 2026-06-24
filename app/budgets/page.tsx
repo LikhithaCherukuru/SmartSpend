@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Wallet, Pencil, Trash2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { budgetService, categoryService, expenseService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { ProtectedRoute } from '@/components/routes/ProtectedRoute';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -23,7 +23,7 @@ import { toast } from 'sonner';
 import type { Budget, Category, Expense } from '@/types';
 
 function BudgetsContent() {
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [budgets, setBudgets] = useState<(Budget & { spent?: number })[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,26 +35,29 @@ function BudgetsContent() {
   const currency = profile?.currency || 'USD';
 
   const load = useCallback(async () => {
-    if (!user) return;
     setLoading(true); setError(false);
-    const [budRes, catRes, expRes] = await Promise.all([
-      supabase.from('budgets').select('*, category:categories(*)').eq('user_id', user.id),
-      supabase.from('categories').select('*').eq('user_id', user.id).eq('type', 'expense'),
-      supabase.from('expenses').select('amount, category_id, date').eq('user_id', user.id),
-    ]);
-    if (budRes.error) { setError(true); setLoading(false); return; }
-    const buds = (budRes.data as Budget[]) || [];
-    const expenses = (expRes.data as Expense[]) || [];
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-    const withSpent = buds.map((b) => {
-      const spent = expenses.filter((e) => e.category_id === b.category_id && e.date >= monthStart).reduce((s, e) => s + Number(e.amount), 0);
-      return { ...b, spent };
-    });
-    setBudgets(withSpent);
-    setCategories((catRes.data as Category[]) || []);
+    try {
+      const [budData, catData, expData] = await Promise.all([
+        budgetService.list(),
+        categoryService.list(),
+        expenseService.list(),
+      ]);
+      const buds = (budData as Budget[]) || [];
+      const expenses = (expData as Expense[]) || [];
+      const now = new Date();
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+      const withSpent = buds.map((b) => {
+        const spent = expenses.filter((e) => e.category_id === b.category_id && e.date >= monthStart).reduce((s, e) => s + Number(e.amount), 0);
+        return { ...b, spent };
+      });
+      setBudgets(withSpent);
+      const expenseCats = ((catData as Category[]) || []).filter((c) => c.type === 'expense');
+      setCategories(expenseCats);
+    } catch {
+      setError(true);
+    }
     setLoading(false);
-  }, [user]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -62,26 +65,31 @@ function BudgetsContent() {
   const openEdit = (b: Budget) => { setEditId(b.id); setForm({ name: b.name, limit_amount: String(b.limit_amount), period: b.period, category_id: b.category_id || '', start_date: b.start_date }); setDialogOpen(true); };
 
   const onSave = async () => {
-    if (!user || !form.name.trim() || !form.limit_amount) { toast.error('Fill all required fields'); return; }
-    if (editId) {
-      const { error } = await supabase.from('budgets').update({ name: form.name, limit_amount: Number(form.limit_amount), period: form.period, category_id: form.category_id || null, start_date: form.start_date }).eq('id', editId);
-      if (error) { toast.error(error.message); return; }
-      toast.success('Budget updated');
-    } else {
-      const { error } = await supabase.from('budgets').insert({ user_id: user.id, name: form.name, limit_amount: Number(form.limit_amount), period: form.period, category_id: form.category_id || null, start_date: form.start_date });
-      if (error) { toast.error(error.message); return; }
-      toast.success('Budget created');
+    if (!form.name.trim() || !form.limit_amount) { toast.error('Fill all required fields'); return; }
+    try {
+      if (editId) {
+        await budgetService.update(editId, { name: form.name, limit_amount: Number(form.limit_amount), period: form.period as 'weekly' | 'monthly' | 'yearly', category_id: form.category_id || null, start_date: form.start_date });
+        toast.success('Budget updated');
+      } else {
+        await budgetService.create({ name: form.name, limit_amount: Number(form.limit_amount), period: form.period as 'weekly' | 'monthly' | 'yearly', category_id: form.category_id || null, start_date: form.start_date });
+        toast.success('Budget created');
+      }
+      setDialogOpen(false); load();
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
     }
-    setDialogOpen(false); load();
   };
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    const { error } = await supabase.from('budgets').delete().eq('id', deleteId);
-    if (error) { toast.error(error.message); return; }
-    setBudgets((prev) => prev.filter((b) => b.id !== deleteId));
-    toast.success('Budget deleted');
-    setDeleteId(null);
+    try {
+      await budgetService.remove(deleteId);
+      setBudgets((prev) => prev.filter((b) => b.id !== deleteId));
+      toast.success('Budget deleted');
+      setDeleteId(null);
+    } catch (e: any) {
+      toast.error(e?.message || 'Something went wrong');
+    }
   };
 
   return (
