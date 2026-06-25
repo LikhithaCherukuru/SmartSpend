@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
-import { mockAuth, profileService } from '@/lib/api';
+import { authService } from "@/services/auth.service";
 import type { Profile } from '@/types';
 
 type AuthContextValue = {
@@ -10,6 +10,7 @@ type AuthContextValue = {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string, fullName: string) => Promise<{ error: string | null }>;
+  signInWithGoogle: () => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 };
@@ -31,28 +32,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchProfile]);
 
   useEffect(() => {
-    const session = mockAuth.getSession();
-    if (session) {
-      setUser({ id: 'demo-user', email: session.email });
-      fetchProfile().finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
-  }, [fetchProfile]);
+  const token = authService.getSession();
 
-  const signIn = async (email: string, password: string) => {
-    const { error } = await mockAuth.signIn(email, password);
-    if (!error) {
-      setUser({ id: 'demo-user', email });
-      await fetchProfile();
-    }
-    return { error };
-  };
+  if (token) {
+    authService
+      .getProfile()
+      .then((profile) => {
+        if (profile) {
+          setUser({
+            id: profile.id,
+            email: profile.email,
+          });
 
-  const signUp = async (email: string, password: string, fullName: string) => {
-    const { error } = await mockAuth.signUp(email, password, fullName);
-    return { error };
-  };
+          setProfile(profile);
+        }
+      })
+      .finally(() => setLoading(false));
+  } else {
+    setLoading(false);
+  }
+}, []);
+
+  const signIn = async (
+  email: string,
+  password: string
+) => {
+  const { data, error } =
+    await authService.login(
+      email,
+      password
+    );
+
+  if (!error) {
+    const profile =
+      await authService.getProfile();
+
+    setUser({
+      id: profile.id,
+      email: profile.email,
+    });
+
+    setProfile(profile);
+  }
+
+  return { error };
+};
+
+  const signUp = async (
+  email: string,
+  password: string,
+  fullName: string
+) => {
+  const { error } =
+    await authService.register(
+      fullName,
+      email,
+      password
+    );
+
+  return { error };
+};
 
   const signOut = async () => {
     await mockAuth.signOut();
@@ -61,7 +100,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, signIn, signUp, signOut, refreshProfile }}>
+   <AuthContext.Provider
+  value={{
+    user,
+    profile,
+    loading,
+    signIn,
+    signUp,
+    signOut,
+    refreshProfile,
+  }}
+>
       {children}
     </AuthContext.Provider>
   );
