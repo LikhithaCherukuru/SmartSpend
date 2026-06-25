@@ -2,56 +2,146 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Lock } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import {
+  useRouter,
+  useSearchParams,
+} from 'next/navigation';
+
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 
-export default function ResetPasswordPage() {
-  const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const router = useRouter();
+import { authService } from '@/services/auth.service';
 
-  const onSubmit = async (e: React.FormEvent) => {
+export default function ResetPasswordPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Get email from URL
+  const emailFromUrl =
+    searchParams.get('email') || '';
+
+  const [email] = useState(emailFromUrl);
+  const [code, setCode] = useState('');
+  const [password, setPassword] =
+    useState('');
+
+  const [submitting, setSubmitting] =
+    useState(false);
+
+  const onSubmit = async (
+    e: React.FormEvent
+  ) => {
     e.preventDefault();
-    if (password.length < 6) {
-      toast.error('Password must be at least 6 characters');
+
+    if (!code) {
+      toast.error(
+        'Please enter the reset code'
+      );
       return;
     }
+
+    if (password.length < 6) {
+      toast.error(
+        'Password must be at least 6 characters'
+      );
+      return;
+    }
+
     setSubmitting(true);
-    await new Promise((r) => setTimeout(r, 500));
+
+    const { error } =
+      await authService.resetPassword(
+        email,
+        code,
+        password
+      );
+
     setSubmitting(false);
-    toast.success('Password updated! Please sign in.');
+
+    if (error) {
+      toast.error(error);
+      return;
+    }
+
+    toast.success(
+      'Password updated successfully'
+    );
+
     router.push('/login');
   };
 
   return (
-    <AuthLayout title="Reset password" subtitle="Enter your new password">
-      <form onSubmit={onSubmit} className="space-y-4">
+    <AuthLayout
+      title="Reset Password"
+      subtitle="Enter the code sent to your email"
+    >
+      <form
+        onSubmit={onSubmit}
+        className="space-y-4"
+      >
+        {/* Email */}
+
         <div className="space-y-2">
-          <Label htmlFor="password">New password</Label>
-          <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              id="password"
-              type="password"
-              placeholder="••••••••"
-              className="pl-9"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
+          <Label>Email</Label>
+
+          <Input
+            type="email"
+            value={email}
+            readOnly
+            className="bg-muted"
+          />
         </div>
-        <Button type="submit" className="w-full" disabled={submitting}>
-          {submitting ? 'Updating...' : 'Update password'}
+
+        {/* Reset Code */}
+
+        <div className="space-y-2">
+          <Label>Reset Code</Label>
+
+          <Input
+            placeholder="Enter 6 digit code"
+            value={code}
+            onChange={(e) =>
+              setCode(e.target.value)
+            }
+            required
+          />
+        </div>
+
+        {/* New Password */}
+
+        <div className="space-y-2">
+          <Label>New Password</Label>
+
+          <Input
+            type="password"
+            placeholder="••••••••"
+            value={password}
+            onChange={(e) =>
+              setPassword(e.target.value)
+            }
+            required
+          />
+        </div>
+
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={submitting}
+        >
+          {submitting
+            ? 'Updating...'
+            : 'Update Password'}
         </Button>
       </form>
-      <p className="text-center text-sm text-muted-foreground">
-        <Link href="/login" className="font-medium text-indigo-600 hover:underline">
+
+      <p className="mt-6 text-center text-sm text-muted-foreground">
+        <Link
+          href="/login"
+          className="font-medium text-indigo-600 hover:underline"
+        >
           Back to sign in
         </Link>
       </p>

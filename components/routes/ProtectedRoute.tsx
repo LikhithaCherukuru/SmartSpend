@@ -5,7 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { FullPageLoader } from '@/components/common/Loader';
 
-export function ProtectedRoute({ children }: { children: React.ReactNode }) {
+export function ProtectedRoute({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const { user, loading } = useAuth();
   const router = useRouter();
 
@@ -15,6 +19,15 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
     }
   }, [loading, user, router]);
 
-  if (loading || !user) return <FullPageLoader />;
+  // Wait while auth is initializing
+  if (loading) {
+    return <FullPageLoader />;
+  }
+
+  // Prevent rendering while redirecting
+  if (!user) {
+    return null;
+  }
+
   return <>{children}</>;
 }
